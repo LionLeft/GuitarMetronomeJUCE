@@ -16,7 +16,7 @@ class MicCallback : public juce::AudioIODeviceCallback
 public:
     explicit MicCallback(AudioEngine& engine) : owner(engine) {}
 
-    void audioDeviceAboutToStart(juce::AudioIODevice*) override {}
+    void audioDeviceAboutToStart(juce::AudioIODevice* device) override;
     void audioDeviceStopped() override {}
     void audioDeviceIOCallbackWithContext(
         const float* const* inputChannelData,
@@ -55,13 +55,23 @@ public:
 
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override
     {
+        // Ask the output device which sample rate it is really running at (e.g. 48000 Hz).
         sampleRate = device->getCurrentSampleRate();
 
-        double beatSec    = 60.0 / bpm;
-        double subTickSec = beatSec / notesPerBeat;
+        // Ask the output driver how much latency it reports, in samples. Stored in an atomic
+        // because the input thread reads it later, when it corrects the timing results.
+        outputLatencySamples = device->getOutputLatencyInSamples();
 
-        samplesPerTick        = subTickSec * sampleRate;
-        samplesUntilNextClick = samplesPerTick;
+        // Diagnostic: show what the output driver reports when the device opens.
+        // Safe to print here: this runs once at startup, not inside the real-time audio callback.
+        std::cout << "outputLatency: " << outputLatencySamples.load()
+                  << " samples, sample rate: " << sampleRate << " Hz\n";
+
+        // Length of one beat in seconds (e.g. 60 / 120 BPM = 0.5 s).
+        double beatSec    = 60.0 / bpm;
+
+        // Length of one click in seconds: a beat divided by the number of clicks per beat.
+        double subTickSec = beatSec / notesPerBeat;
 
         // 100 ms debounce in samples (input sample rate ≈ output, close enough)
         debounceSamples = static_cast<int>(sampleRate * 0.10);
@@ -73,11 +83,20 @@ public:
     // Public so MicCallback can call them without friendship boilerplate
     static double  nowSec();
     static int64_t nowUs();
-
+    void setInputLatencySamples(int samples ){inputLatencySamples=samples;}
     // ── Startup latency calibration (public API) ──────────────────────────────
     // Starts a latency measurement. Call after start(), then poll
     // isCalibrationDone(). The speakers must be audible and the room quiet so the
     // mic hears the metronome's own click rather than the guitar.
+
+
+    // Input + output latency as reported by the drivers, in microseconds.
+    // Samples / sampleRate = seconds, then * 1e6 = microseconds (the unit of our timestamps).
+    // Subtracted from every timing result, so calibration only has to measure what the
+    // drivers don't report (speaker, air, microphone, driver under-reporting).
+ int64_t getReportedLatencyUs()const {
+      return static_cast <int64_t>((outputLatencySamples +inputLatencySamples)*1e6/sampleRate);
+    }
     void startCalibration()
     {
         calibrationOffsetUs = 0;   // measure the raw delay, uncorrected
@@ -163,5 +182,6 @@ private:
     std::atomic<int>                calCount        { 0 };   // atomic: main thread reads progress
     std::atomic<bool>               calibrating     { false };
     std::atomic<bool>               calibrationDone { false };
-
+    std::atomic <int >outputLatencySamples{0};
+    std::atomic<int>inputLatencySamples{0};
 };

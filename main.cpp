@@ -66,7 +66,10 @@ int main()
         {
             std::cout << "*** CALIBRATION SUCCESS! All " << engine.getCalibrationTotal()
                       << " clicks heard. ***\n";
-            std::cout << "Latency: " << engine.getCalibrationOffsetUs() / 1000.0 << " ms\n";
+            std::cout << "Driver-reported latency: " << engine.getReportedLatencyUs() / 1000.0 << " ms\n";
+            std::cout << "Measured on top:         " << engine.getCalibrationOffsetUs() / 1000.0 << " ms\n";
+            std::cout << "Total correction:        "
+                      << (engine.getReportedLatencyUs() + engine.getCalibrationOffsetUs()) / 1000.0 << " ms\n";
         }
 
         std::cout << "Running... press ENTER to stop\n";

@@ -41,7 +41,17 @@ void MicCallback::audioDeviceIOCallbackWithContext(
     if (numInputChannels > 0 && inputChannelData[0] != nullptr)
         owner.processMicBuffer(inputChannelData[0], numSamples, bufferArrivalSec);
 }
-
+void MicCallback::audioDeviceAboutToStart(juce::AudioIODevice* device)
+{
+    // Ask the input driver how much latency it reports, in samples.
+ int inLatency =device->getInputLatencyInSamples();.
+    // Pass it to the engine through its public setter: MicCallback can't touch the engine's private member directly.
+  owner.setInputLatencySamples(inLatency);
+    // Diagnostic: show what the input driver reports when the device opens.
+    // Safe to print here: this runs once at startup, not inside the real-time audio callback.
+    std::cout<<"inputLatency:"<<inLatency<<"samples\n";
+    std::cout<<"input sample rate:"<<device->getCurrentSampleRate()<<"Hz\n";
+}
 // ============================================================================
 // Constructor / Destructor
 // ============================================================================
@@ -285,7 +295,7 @@ void AudioEngine::processMicBuffer(const float* data, int numSamples, double buf
                 int slot = (writeIdx - 1 - k) & kTickMask;
                 int64_t tickUs = tickTimestampsUs[slot].load(std::memory_order_acquire);
 
-                int64_t diff   = onsetUs - tickUs - calibrationOffsetUs;   // was: onsetUs - tickUs
+                int64_t diff   = onsetUs - tickUs-getReportedLatencyUs() - calibrationOffsetUs;   // was: onsetUs - tickUs
                 if (std::abs(diff) < std::abs(bestDiffUs))
                     bestDiffUs = diff;
             }
